@@ -25,3 +25,21 @@ nav[hidden]{display:none}.quick-actions{grid-template-columns:repeat(3,minmax(0,
 
 /* V13 visible depth scene: independently transformed layers */
 body:before,body:after{display:none}body{background:#080f1b;isolation:isolate}.depth-scene{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:-1;background:#080f1b}.depth-layer{position:absolute;inset:-240px;will-change:transform;pointer-events:none}.depth-glow{background:radial-gradient(ellipse at 25% 30%,#168d936e,transparent 37%),radial-gradient(ellipse at 78% 66%,#3659c477,transparent 37%),radial-gradient(ellipse at 40% 85%,#763b8d55,transparent 35%)}.depth-grid{background-image:linear-gradient(#82b6d51c 1px,transparent 1px),linear-gradient(90deg,#82b6d51c 1px,transparent 1px);background-size:56px 56px;mask-image:linear-gradient(110deg,#000,transparent 58%,#000);-webkit-mask-image:linear-gradient(110deg,#000,transparent 58%,#000)}.depth-rings{background:repeating-radial-gradient(circle at 16% 38%,transparent 0 53px,#80e9d91e 54px 55px,transparent 56px 85px),repeating-radial-gradient(circle at 87% 65%,transparent 0 70px,#8d9aff18 71px 72px,transparent 73px 110px);mask-image:linear-gradient(90deg,#000,transparent 38%,transparent 62%,#000);-webkit-mask-image:linear-gradient(90deg,#000,transparent 38%,transparent 62%,#000)}.depth-streaks{background:repeating-linear-gradient(125deg,transparent 0 145px,#8dcde114 146px 147px,transparent 148px 250px);opacity:.8}main{position:relative;z-index:0}.card,.fold{background-color:#122236e8}.hero{background:radial-gradient(circle at var(--light-x,50%) var(--light-y,35%),#337a7c80,transparent 70%),linear-gradient(125deg,#173f47,#142338)}@media(max-width:600px){.depth-grid{background-size:38px 38px;opacity:.8}.depth-rings{mask-image:linear-gradient(90deg,#000,transparent 68%,#000);-webkit-mask-image:linear-gradient(90deg,#000,transparent 68%,#000)}.depth-streaks{opacity:.6}}@media(prefers-reduced-motion:reduce){.depth-layer{transform:none!important;will-change:auto}}
+
+/* V14 foreground motion */
+#app[data-page="Workout"],#app[data-page="Coach"]{perspective:1100px}
+#app[data-page="Workout"] .fold,#app[data-page="Coach"] .fold{overflow:clip}
+.depth-panel{position:relative;isolation:isolate;--panel-x:50%;--panel-y:50%;--tilt-x:0deg;--tilt-y:0deg;transition:transform .22s ease,box-shadow .22s ease,filter .22s ease;transform-style:preserve-3d}
+.depth-panel:before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;background:radial-gradient(ellipse at var(--panel-x) var(--panel-y),#c2faff38,transparent 65%);opacity:.18;transition:opacity .22s}
+.depth-panel.panel-hover{transform:perspective(850px) rotateX(var(--tilt-x)) rotateY(var(--tilt-y)) translateZ(5px);box-shadow:0 8px 24px #0005;filter:brightness(1.13)}
+.depth-panel.panel-hover:before{opacity:1}
+.fold-head.depth-panel{background:linear-gradient(110deg,#ffffff0a,transparent 68%),linear-gradient(100deg,#0c172a88,#20395155);border-radius:inherit}
+.fold-head.depth-panel .fold-name{transition:transform .22s,text-shadow .22s}.fold-head.panel-hover .fold-name{transform:translateX(4px);text-shadow:0 0 18px var(--exercise-accent)}
+.fold[open]>.fold-head.depth-panel{box-shadow:inset 4px 0 var(--exercise-accent),inset 0 -1px #7aa9c53b}
+.fold[open]>.fold-body{animation:panelReveal .25s ease both}
+@keyframes panelReveal{from{opacity:.55;transform:translateY(-5px)}to{opacity:1;transform:translateY(0)}}
+.panel-enter{animation:panelEnter .48s cubic-bezier(.18,.8,.2,1) both;animation-delay:var(--entry-delay)}
+@keyframes panelEnter{from{opacity:0;translate:0 15px}to{opacity:1;translate:0 0}}
+.quick-actions .depth-panel{overflow:hidden;border-radius:13px;box-shadow:0 4px 12px #0003}.quick-actions .selected-session{box-shadow:0 0 0 2px #e4fff7,0 0 18px #74f0cf44}
+@media(hover:none){.depth-panel:active{transform:scale(.98);filter:brightness(1.18)}}
+@media(prefers-reduced-motion:reduce){.depth-panel,.fold[open]>.fold-body,.panel-enter{animation:none!important;transform:none!important;transition:none!important;translate:none!important}}
