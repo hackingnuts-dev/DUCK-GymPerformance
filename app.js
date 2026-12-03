@@ -43,8 +43,10 @@ function exercise(x,coach){
 const a=x.a,hip=a[2]==="Hip Flexor",unit=hip?"plates":"lbs",editKey=(coach?"coach":"work")+x.r,c=card(a[2]);
 const other=(coach?model.work:model.coach).find(y=>y.a[0]===a[0]&&y.a[2]===a[2]),comp=model.compare.find(y=>y.a[0]===a[0]&&y.a[2]===a[2]);
 const planned=Math.min(6,Math.max(1,Number(coach?a[3]||3:(other?.a[3]||a[3]||3)))),hasPlan=!coach&&!!other&&Array.from({length:planned},(_,i)=>num(other.a[4+i*2])&&num(other.a[5+i*2])).every(Boolean);
+const present=v=>v!==null&&v!==undefined&&v!=="";
 const initialCount=coach?Number(a[3]||3):Math.max(planned,Number(a[3]||0));
-let vals=Array.from({length:6},(_,i)=>[a[4+2*i]??(!coach?other?.a[4+2*i]??"":""),a[5+2*i]??(!coach?other?.a[5+2*i]??"":"")]);
+function targetValue(i,k){const v=other?.a[4+2*i+k];return i<planned&&present(v)?v:""}
+let vals=Array.from({length:6},(_,i)=>[0,1].map(k=>{const v=a[4+2*i+k];return present(v)?v:coach?"":targetValue(i,k)}));
 let done=Array.from({length:6},(_,i)=>num(a[4+2*i])&&num(a[5+2*i])&&a[4+2*i]>0&&a[5+2*i]>=0&&i<Number(a[3]||0));
 let override=Array.from({length:6},(_,i)=>!coach&&done[i]&&(!other||a[4+2*i]!==other.a[4+2*i]||a[5+2*i]!==other.a[5+2*i]));
 let countOverride=initialCount!==planned;
@@ -57,14 +59,14 @@ const block=el("div");c.append(block);
 function updateStatus(){if(coach)return;const count=Number(n.value),completed=done.slice(0,count).filter(Boolean).length;let state="Pending";if(completed){state=hasPlan?(completed>=planned&&Array.from({length:planned},(_,i)=>i<count&&done[i]&&validPair(...vals[i])&&Number(vals[i][0])>=other.a[4+2*i]&&Number(vals[i][1])>=other.a[5+2*i]).every(Boolean)?"Met":"Below"):"No target"}status.textContent=completed+" / "+(hasPlan?planned:count)+" sets · "+state;status.className="tag "+(state==="Met"?"good":state==="Below"?"bad":"");}
 function draw(){block.replaceChildren();for(let i=0;i<Number(n.value);i++){
 const z=el("div",undefined,"set"+(!coach&&done[i]?" done-set":""));add(z,el("h3","Set "+(i+1)));
-const prescribed=!coach&&i<planned&&num(other?.a[4+2*i])&&num(other?.a[5+2*i]);
-if(other&&num(other.a[4+2*i])&&num(other.a[5+2*i]))add(z,el("small",(coach?"Actual: ":"Coach: ")+other.a[5+2*i]+" "+unit+" × "+other.a[4+2*i]+" reps"));
+const prescribedRep=!coach&&present(targetValue(i,0)),prescribedLoad=!coach&&present(targetValue(i,1)),prescribed=prescribedRep||prescribedLoad;
+if(other&&(present(other.a[4+2*i])||present(other.a[5+2*i])))add(z,el("small",(coach?"Actual: ":"Coach: ")+(present(other.a[5+2*i])?other.a[5+2*i]+" "+unit:"Load not assigned")+" × "+(present(other.a[4+2*i])?other.a[4+2*i]+" reps":"Reps not assigned")));
 const g=el("div",undefined,"grid"),left=el("div"),right=el("div"),rep=input("number",vals[i][0],"Reps");rep.min=1;rep.step=1;rep.inputMode="numeric";
 const load=hip?select([["","Select plates"],...Array.from({length:17},(_,j)=>[j+1,(j+1)+" plates"])],vals[i][1]):input("number",vals[i][1],"Weight");if(!hip){load.min=0;load.step="any";load.inputMode="decimal"}
-rep.disabled=load.disabled=prescribed&&!override[i];
+rep.disabled=prescribedRep&&!override[i];load.disabled=prescribedLoad&&!override[i];
 rep.oninput=()=>{vals[i][0]=rep.value;mark(editKey);updateStatus()};load.oninput=load.onchange=()=>{vals[i][1]=load.value;mark(editKey);updateStatus()};
 field(left,"Reps",rep);field(right,hip?"Machine plates":"Weight (lbs)",load);add(g,left,right);add(z,g);
-if(!coach){if(prescribed)check(z,"Not done as prescribed — edit",override[i],v=>{override[i]=v;if(!v){vals[i]=[other.a[4+2*i],other.a[5+2*i]];done[i]=false}mark(editKey);draw()});check(z,"Done — count this set",done[i],v=>{done[i]=v;mark(editKey);draw()})}
+if(!coach){if(prescribed)check(z,"Not done as prescribed — edit",override[i],v=>{override[i]=v;if(!v){vals[i]=[targetValue(i,0),targetValue(i,1)];done[i]=false}mark(editKey);draw()});check(z,"Done — count this set",done[i],v=>{done[i]=v;mark(editKey);draw()})}
 block.append(z)}updateStatus()}
 n.onchange=()=>{mark(editKey);draw()};draw();
 let note;if(coach){note=field(c,"Coach notes",el("textarea"));note.value=a[16]||"";note.oninput=()=>mark(editKey)}else if(a[20])add(c,el("p","Next: "+a[20],"good"),el("p",a[21]||"","note"));
@@ -72,7 +74,7 @@ const save=button(coach?"Save prescription":"Save progress",async()=>{
 if(guarded())return toast("Another operation is running. Try again.");if(!token||Date.now()>expires){connect();return}
 writes++;save.disabled=true;const controls=[...c.querySelectorAll("input,select,textarea,button")];const disabled=controls.map(e=>e.disabled);controls.forEach(e=>e.disabled=true);
 try{const count=Number(n.value),data=[coach?count:count];let completed=0;
-for(let i=0;i<6;i++){if(i>=count||(!coach&&!done[i])){data.push("","");continue}const [r,w]=vals[i];if(coach&&(r===""&&w==="")){data.push("","");continue}if(!validPair(r,w))throw Error("Enter valid reps and resistance for set "+(i+1)+".");data.push(Number(r),Number(w));completed++}
+for(let i=0;i<6;i++){if(i>=count||(!coach&&!done[i])){data.push("","");continue}const [r,w]=vals[i];if(coach&&(r===""||w==="")){if(r!==""&&(!Number.isInteger(Number(r))||Number(r)<1))throw Error("Check reps for set "+(i+1));if(w!==""&&(!Number.isFinite(Number(w))||Number(w)<0||(hip&&(!Number.isInteger(Number(w))||Number(w)<1||Number(w)>17))))throw Error("Check resistance for set "+(i+1));data.push(r===""?"":Number(r),w===""?"":Number(w));continue}if(!validPair(r,w))throw Error("Enter valid reps and resistance for set "+(i+1)+".");data.push(Number(r),Number(w));completed++}
 if(!coach&&!completed){if(!a[24])throw Error("Mark at least one completed set before saving.");if(!confirm("Clear the previously recorded sets for this exercise?"))return}
 if(coach)data.push(note.value);const tab=coach?"Coach Plan":"Workout Log";
 const live=(await getRange("'"+tab+"'!A"+x.r+":"+(coach?"Q":"P")+x.r))[0]||[];const norm=v=>v??"";
