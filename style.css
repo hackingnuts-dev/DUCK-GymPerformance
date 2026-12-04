@@ -70,3 +70,6 @@ body:before,body:after{display:none}body{background:#080f1b;isolation:isolate}.d
 
 /* V27 comparison first, editing on demand */
 .coach-result-grid .coach-actual-cell{font-weight:650;background:#21364a}.coach-result-grid .coach-target-cell{background:#142638;color:#b6c8db}.coach-deviation small{color:#e6b9c3;margin-bottom:3px;font-weight:650}.coach-editor{border-color:#74f0cf55;margin-top:12px}.coach-editor>.fold-head{min-height:52px}.coach-editor>.fold-head .fold-name{font-size:15px}.coach-result{margin-bottom:10px}
+
+/* V29 complete exercise explanations and recovery controls */
+.deviation-summary{font-size:14px;line-height:1.55;color:#dceaf5;margin:8px 0 12px}.coach-deviation small{display:block}.rotation-recovery{border-color:#a78bfa66;background:linear-gradient(135deg,#35294d,#18263a)}.rotation-recovery>small{color:#d4c2ff;letter-spacing:.8px}.rotation-recovery>strong{display:block;margin-top:12px;color:#b9d7ff}.reopen-card .row{justify-content:space-between;gap:10px}.reopen-card strong{display:block}.reopen-card button{white-space:nowrap}
