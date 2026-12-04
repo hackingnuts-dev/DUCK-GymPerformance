@@ -152,8 +152,8 @@ function training(coach){
 }
 function deviationItems(actual,plan){
  const out=[],pc=Number(plan?.[3])||0,ac=typeof actual?.[3]==="number"?actual[3]:pc;
- if(pc&&ac!==pc)out.push({key:"count",label:"Set count: "+pc+" → "+ac});
- for(let i=0;i<Math.min(6,ac);i++){const r=actual?.[4+2*i],w=actual?.[5+2*i],pr=plan?.[4+2*i],pw=plan?.[5+2*i];if(!num(r)||!num(w))continue;const changes=[];if(num(pr)&&r!==pr)changes.push("reps "+pr+" → "+r);else if(r===0)changes.push("0 reps");if(num(pw)&&w!==pw)changes.push("load "+pw+" → "+w);if(i>=pc&&pc)changes.push("extra set");if(changes.length)out.push({key:"set"+(i+1),label:"Set "+(i+1)+" · "+changes.join(", ")})}
+ if(pc&&ac!==pc)out.push({key:"count",label:"Prescribed "+pc+" set"+(pc===1?"":"s")+", but recorded "+ac});
+ for(let i=0;i<Math.min(6,ac);i++){const r=actual?.[4+2*i],w=actual?.[5+2*i],pr=plan?.[4+2*i],pw=plan?.[5+2*i];if(!num(r)||!num(w))continue;const changes=[];if(num(pr)&&r!==pr)changes.push(pr+" reps prescribed, but performed "+r+" reps");else if(r===0)changes.push("performed 0 reps");if(num(pw)&&w!==pw){const unit=isPlateExercise(actual?.[2]||plan?.[2])?"plates":"lbs";changes.push(pw+" "+unit+" prescribed, but used "+w+" "+unit)}if(i>=pc&&pc)changes.push("extra set performed");if(changes.length)out.push({key:"set"+(i+1),label:"Set "+(i+1)+": "+changes.join("; ")})}
  return out
 }
 function reasonMap(raw){const t=String(raw||"");if(!t)return {};const out={};for(const line of t.split("\n")){const m=line.match(/^\[(count|set[1-6]|general)\]\s*(.*)$/);if(m)out[m[1]]=m[2];else if(line.trim())out.general=(out.general?out.general+"\n":"")+line}return out}
