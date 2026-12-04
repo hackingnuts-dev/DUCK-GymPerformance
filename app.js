@@ -200,10 +200,58 @@ await write("'"+tab+"'!D"+x.r+":"+(coach?"Q":"P")+x.r,data);for(let i=0;i<data.l
 }catch(e){toast(e.message)}finally{writes--;controls.forEach((e,i)=>e.disabled=disabled[i]);save.disabled=false;if(!dirty)await load()}
 },"primary full");c.append(save);parent.append(f.root);return f.root}
 function recovery(){add(app,el("h1","Rest & restart"));const c=card("New recovery period");const a=field(c,"Rest from",input("date",today()));const b=field(c,"Rest through (blank = indefinite)",input("date"));const g=field(c,"Restart workout",select([["","Choose A/B/C"],["A","A"],["B","B"],["C","C"]],""));const out=el("p","","note");function preview(){out.textContent=b.value&&a.value?((daySerial(b.value)-daySerial(a.value)+1)+" rest days · resume next morning"):"Training on hold"}a.onchange=b.onchange=()=>{mark("recovery-new");preview()};g.onchange=()=>mark("recovery-new");preview();c.append(out);c.append(button("Save recovery",async()=>{try{if(!a.value||a.value<today()||b.value&&b.value<a.value||b.value&&!g.value)throw Error("Use valid future/current dates and choose restart workout.");const v=await getRange("'Recovery & Schedule'!A4:C33");if(v.some(z=>num(z[0])&&daySerial(a.value)<=(num(z[1])?z[1]:Infinity)&&(!b.value||daySerial(b.value)>=z[0])))throw Error("Overlapping recovery period. Edit the existing hold instead.");let i=Array.from({length:30},(_,j)=>j).find(j=>!v[j]?.[0]);if(i===undefined)throw Error("Recovery log is full.");await write("'Recovery & Schedule'!A"+(i+4)+":C"+(i+4),[daySerial(a.value),b.value?daySerial(b.value):"",g.value]);clearEdits();toast("Recovery saved");await load()}catch(e){toast(e.message)}},"primary full"));app.append(c);for(const [i,z] of model.recovery.entries()){if(!num(z[0]))continue;const q=card(dateStr(z[0])+" → "+(num(z[1])?dateStr(z[1]):"On hold"));add(q,el("p","Restart: "+(z[2]||"Not selected")+" · "+(z[5]||"")));if(!num(z[1])||z[1]>=daySerial(today())){const e=field(q,"Rest through",input("date",num(z[1])?dateStr(z[1]):""));const r=field(q,"Restart with",select([["","Choose"],["A","A"],["B","B"],["C","C"]],z[2]||""));e.onchange=r.onchange=()=>mark("recovery-"+i);q.append(button("Update recovery",async()=>{try{if(e.value&&(daySerial(e.value)<z[0]||!r.value))throw Error("Check end date and restart group.");const live=(await getRange("'Recovery & Schedule'!A"+(i+4)+":C"+(i+4)))[0]||[];if([0,1,2].some(k=>(live[k]??"")!==(z[k]??"")))throw Error("Recovery changed. Refresh first.");await write("'Recovery & Schedule'!B"+(i+4)+":C"+(i+4),[e.value?daySerial(e.value):"",r.value]);clearEdits();await load();toast("Updated")}catch(err){toast(err.message)}}))}app.append(q)}}
+const historyPrefs={group:"All",period:"all",from:"",to:"",search:"",limit:12};
+function historyGroups(logged,prefs,day){
+ const todayNumber=daySerial(day),term=prefs.search.trim().toLowerCase();
+ const filtered=logged.filter(a=>{
+ const d=dateStr(a[0]),serial=daySerial(d);
+ if(prefs.group!=="All"&&a[1]!==prefs.group)return false;
+ if(prefs.period==="7"||prefs.period==="30"){if(serial<todayNumber-Number(prefs.period)+1||serial>todayNumber)return false}
+ if(prefs.period==="custom"&&((prefs.from&&d<prefs.from)||(prefs.to&&d>prefs.to)))return false;
+ return !term||String(a[2]).toLowerCase().includes(term);
+ });
+ const groups=new Map();for(const a of filtered){const k=a[0]+":"+a[1];if(!groups.has(k))groups.set(k,{date:a[0],group:a[1],rows:[]});groups.get(k).rows.push(a)}
+ return [...groups.values()].sort((a,b)=>b.date-a.date||String(a.group).localeCompare(String(b.group)));
+}
+function historyBrowser(logged){
+ const prefs=historyPrefs,fmt=v=>Number(v).toLocaleString("en-US",{maximumFractionDigits:1});
+ const panel=card();panel.classList.add("progress-history","history-browser");
+ const title=el("div",undefined,"row");add(title,el("h2","Session history"),el("small","Newest first"));panel.append(title);
+ const groupBar=el("div",undefined,"history-group-bar");
+ for(const g of ["All","A","B","C"]){const b=button(g==="All"?"All":g,()=>{prefs.group=g;prefs.limit=12;update()},"history-filter "+(g==="All"?"": "next-"+g.toLowerCase()));b.dataset.group=g;groupBar.append(b)}
+ panel.append(groupBar);
+ const filters=el("div",undefined,"history-filters"),search=input("search",prefs.search,"Search exercise…");search.setAttribute("aria-label","Search history by exercise");search.oninput=()=>{prefs.search=search.value;prefs.limit=12;update()};
+ const period=select([["all","All dates"],["7","Last 7 days"],["30","Last 30 days"],["custom","Custom dates"]],prefs.period);period.setAttribute("aria-label","History date range");period.onchange=()=>{prefs.period=period.value;prefs.limit=12;update()};
+ add(filters,search,period);panel.append(filters);
+ const custom=el("div",undefined,"grid history-custom"),from=input("date",prefs.from),to=input("date",prefs.to),fl=el("div"),tl=el("div");field(fl,"From",from);field(tl,"To",to);from.setAttribute("aria-label","History start date");to.setAttribute("aria-label","History end date");from.onchange=()=>{prefs.from=from.value;prefs.limit=12;update()};to.onchange=()=>{prefs.to=to.value;prefs.limit=12;update()};add(custom,fl,tl);panel.append(custom);
+ const resultHead=el("div",undefined,"row history-result"),resultText=el("small"),reset=button("Clear filters",()=>{Object.assign(prefs,{group:"All",period:"all",from:"",to:"",search:"",limit:12});search.value="";period.value="all";from.value="";to.value="";update()},"quiet");add(resultHead,resultText,reset);panel.append(resultHead);
+ const list=el("div",undefined,"history-list");panel.append(list);app.append(panel);
+ function update(){
+ custom.hidden=prefs.period!=="custom";groupBar.querySelectorAll("button").forEach(b=>{const on=b.dataset.group===prefs.group;b.classList.toggle("selected-session",on);b.setAttribute("aria-pressed",String(on))});
+ list.replaceChildren();if(prefs.period==="custom"&&prefs.from&&prefs.to&&prefs.from>prefs.to){resultText.textContent="Invalid date range";list.append(el("p","Start date must be before or equal to end date.","bad"));return}
+ const groups=historyGroups(logged,prefs,today());resultText.textContent=groups.length+" matching workout"+(groups.length===1?"":"s");
+ if(!groups.length){list.append(el("p",logged.length?"No recorded workouts match these filters.":"Your saved workouts will appear here.","muted"));return}
+ for(const [index,g] of groups.slice(0,prefs.limit).entries()){
+ const key="history:"+g.date+":"+g.group,accent=({A:"#80b8ff",B:"#74f0cf",C:"#f7cb70"})[g.group]||"#a5b7cb";
+ const loggedSets=g.rows.reduce((n,a)=>n+Number(a[24]||0),0);
+ const f=fold("Workout "+g.group,key,accent,session(g.date)+" · "+g.rows.length+" exercises · "+loggedSets+" sets",index===0);f.root.classList.add("history-workout");
+ const fullDate=new Date(Date.UTC(1899,11,30)+g.date*86400000).toLocaleDateString("en-US",{year:"numeric",month:"long",day:"numeric",timeZone:"UTC"});f.body.append(el("small",fullDate+" · Eastern time"));
+ for(const [ei,a] of g.rows.entries()){
+ const name=a[2],unit=isPlateExercise(name)?"plates":"lbs",p=model.coach.find(x=>x.a[0]===g.date&&x.a[1]===g.group&&x.a[2]===name)?.a||[],comp=model.compare.find(x=>x.a[0]===g.date&&x.a[1]===g.group&&x.a[2]===name)?.a||[],targetCount=Number(p[3])||0,actualCount=Number(a[3])||0,loggedCount=Number(a[24])||0;
+ const st=comp[23]||"No target",ex=fold(name,key+":"+name,exerciseAccent(name),loggedCount+"/"+(targetCount||actualCount)+" sets · "+(num(a[16])?fmt(a[16])+" "+unit+" avg":"No average"),ei===0);ex.root.classList.add("history-exercise");
+ const tag=el("span",st==="Met"?"Target met":st==="Below"?"Below target":st==="No target"?"No coach target":st,"tag "+(st==="Met"?"good":st==="Below"?"bad":""));ex.body.append(tag);
+ const t=el("div",undefined,"history-compare");add(t,el("small","Set"),el("small","Coach target"),el("small","Actual"));
+ function pair(row,i,count){const r=row[4+2*i],w=row[5+2*i];return i<count&&num(r)&&r>0&&num(w)?fmt(r)+" × "+fmt(w)+" "+unit:"—"}
+ for(let i=0;i<Math.min(6,Math.max(actualCount,targetCount));i++){const actual=pair(a,i,actualCount),target=pair(p,i,targetCount),result=comp[7+3*i];add(t,el("span",String(i+1),"history-set-number"),el("span",target),el("span",actual,actual==="—"?"muted":result==="Met"?"good":result==="Below"?"bad":""))}
+ ex.body.append(t);const foot=el("div",undefined,"history-footer");add(foot,el("small","Total reps"),el("strong",String(a[18]??0)),el("small","Average "+(unit==="plates"?"plates":"load")),el("strong",num(a[16])?fmt(a[16])+" "+unit:"—"));ex.body.append(foot);if(p[16])ex.body.append(el("p","Coach note: "+p[16],"note"));f.body.append(ex.root)
+ }list.append(f.root)}
+ if(groups.length>prefs.limit)list.append(button("Show more workouts ("+(groups.length-prefs.limit)+" remaining)",()=>{prefs.limit+=12;update()},"quiet full"))
+ }update()
+}
 function progress(){
  const logged=model.work.map(x=>x.a).filter(a=>num(a[0])&&Number(a[24])>0&&num(a[16])).sort((a,b)=>a[0]-b[0]);
  const names=[...new Set([...logged.map(a=>a[2]),...model.work.map(x=>x.a[2])])];
- add(app,el("h1","Training progress"),el("p","See what you lifted, compare sessions and track improvements.","muted"));
+ add(app,el("h1","Training progress"));historyBrowser(logged);add(app,el("h2","Exercise analytics"),el("p","Optional: compare your performance over time.","muted"));
  const summary=card("Training overview"),g=el("div",undefined,"grid");
  const totalSets=logged.reduce((n,a)=>n+Number(a[24]),0),days=new Set(logged.map(a=>dateStr(a[0]))).size;
  for(const [label,value] of [["Workout sessions",new Set(logged.map(a=>a[0])).size],["Sets logged",totalSets],["Exercises trained",new Set(logged.map(a=>a[2])).size],["Training days",days]]){const m=el("div",undefined,"metric");add(m,el("small",label),el("strong",String(value)));g.append(m)}summary.append(g);
@@ -219,10 +267,9 @@ function progress(){
  for(const i of [...new Set([0,Math.floor((data.length-1)/2),data.length-1])])node("text",{x:x(i),y:160,"text-anchor":i===0?"start":i===data.length-1?"end":"middle",fill:"#b1c1d1","font-size":10},dateStr(data[i][0]).slice(5));return svg}
  function draw(){chosen.exercise=pick.value;area.replaceChildren();const name=pick.value,hip=isPlateExercise(name),unit=hip?"plates":"lbs",accent=exerciseAccent(name);
  const rows=logged.filter(a=>a[2]===name),full=rows.filter(a=>a[24]===a[3]),c=card();const heading=el("h2",name);heading.style.color=accent;c.append(heading);
- if(!rows.length){add(c,el("h2","Session history"),el("p","No sets logged yet.","muted"),el("p","Your first saved workout will appear here."));area.append(c);return}
+ if(!rows.length){add(c,el("p","No sets logged for this exercise yet.","muted"));area.append(c);return}
  const last=rows.at(-1),first=full[0],latest=full.at(-1),pairs=a=>Array.from({length:6},(_,i)=>[a[4+i*2],a[5+i*2]]).filter((v,i)=>i<Number(a[3])&&num(v[0])&&num(v[1])&&v[0]>0);
- const history=card();history.classList.add("progress-history");const historyTitle=el("div",undefined,"row");add(historyTitle,el("h2","Session history"),el("small",rows.length+" recorded session"+(rows.length===1?"":"s")));history.append(historyTitle);
- for(const [index,a] of rows.slice().reverse().entries()){const f=fold(session(a[0]),"progress:"+a[0]+":"+a[1]+":"+name,accent,fmt(a[16])+" "+unit+" average · "+a[24]+"/"+a[3]+" sets",index===0);f.root.classList.add("history-session");const head=el("div",undefined,"history-session-top"),counter=el("span",index===0?"Latest session":"Previous session","history-label"),state=el("span",a[24]===a[3]?"All sets logged":"Partial session",a[24]===a[3]?"tag good":"tag bad");add(head,counter,state);f.body.append(head);const t=el("div",undefined,"history-grid history-grid-v21");add(t,el("small","Set"),el("small","Reps"),el("small",hip?"Plates":"Load (lb)"));for(let k=0;k<Math.min(6,Number(a[3])||0);k++){const r=a[4+2*k],w=a[5+2*k],valid=num(r)&&r>0&&num(w);const setNo=el("span",String(k+1),"history-set-number");const rv=el("strong",valid?fmt(r):"—"),wv=el("strong",valid?fmt(w):"—");if(!valid){rv.classList.add("muted");wv.classList.add("muted")}add(t,setNo,rv,wv)}f.body.append(t);const foot=el("div",undefined,"history-footer");add(foot,el("small","Total reps"),el("strong",String(a[18]??pairs(a).reduce((n,v)=>n+v[0],0))),el("small","Average "+(hip?"plates":"load")),el("strong",fmt(a[16])+" "+unit));f.body.append(foot);history.append(f.root)}area.append(history);
+
  const allPairs=rows.flatMap(pairs),best=Math.max(...allPairs.map(v=>v[1])),lastPairs=pairs(last);add(c,el("small","LATEST SESSION · "+session(last[0])),el("h1",fmt(last[16])+" "+unit),el("p","Average load across "+last[24]+" logged sets","muted"));
  const metrics=el("div",undefined,"grid");for(const [label,value] of [["Highest load logged",fmt(best)+" "+unit],["Latest total reps",String(last[18]??lastPairs.reduce((n,v)=>n+v[0],0))],["Sessions logged",String(rows.length)],["Sets in latest session",last[24]+"/"+last[3]]]){const m=el("div",undefined,"metric");add(m,el("small",label),el("strong",value));metrics.append(m)}c.append(metrics);const analytics=fold("Exercise statistics","progress:stats:"+name,accent,"Latest performance and personal best",false);analytics.body.append(c);area.append(analytics.root);
  const trend=card("Performance trend");if(full.length<2){add(trend,el("h2",full.length?"Baseline established":"Baseline in progress"),el("p",full.length?"Complete one more session to see how your performance changes.":"Finish your planned sets to establish a comparable baseline.","muted"));if(first)add(trend,el("p","First complete session: "+fmt(first[16])+" "+unit+" average."));}else{const diff=latest[16]-first[16],repDiff=Number(latest[22])-Number(first[22]);add(trend,el("h2",(diff>0?"+":"")+fmt(diff)+" "+unit+" average load",diff>0?"good":diff<0?"bad":""),el("p","First to latest completed session · "+full.length+" comparable sessions","muted"),chart(full,16,unit,accent));if(num(latest[22])&&num(first[22]))add(trend,el("p","Average reps per set: "+fmt(first[22])+" → "+fmt(latest[22])+(repDiff>0?" (+"+fmt(repDiff)+")":""),"note"));add(trend,el("small","Load alone does not prove strength gain; compare repetitions and technique too."))}
@@ -232,7 +279,7 @@ function progress(){
 
  pick.onchange=draw;draw()
 }
-$("refresh").onclick=()=>{if(!token||Date.now()>=expires){connect();return}if(writes)return;if(dirty&&!confirm("Discard unsaved edits?"))return;clearEdits();load()};window.addEventListener("beforeunload",e=>{if(dirty){e.preventDefault();e.returnValue=""}});document.addEventListener("visibilitychange",()=>{if(!document.hidden&&model&&!dirty&&!busy&&Date.now()<expires)load()});setInterval(()=>{if(model&&!dirty&&!busy&&Date.now()<expires&&!document.hidden)load();else if(model&&Date.now()>=expires)$("refresh").textContent="Reconnect"},15000);const reduceMotion=matchMedia("(prefers-reduced-motion: reduce)");
+$("refresh").onclick=()=>{if(!token||Date.now()>=expires){connect();return}if(writes)return;if(dirty&&!confirm("Discard unsaved edits?"))return;clearEdits();load()};window.addEventListener("beforeunload",e=>{if(dirty){e.preventDefault();e.returnValue=""}});document.addEventListener("visibilitychange",()=>{if(!document.hidden&&model&&!dirty&&!busy&&Date.now()<expires)load()});setInterval(()=>{if(model&&!dirty&&!busy&&Date.now()<expires&&!document.hidden&&!(page==="Progress"&&app.contains(document.activeElement)&&["INPUT","SELECT"].includes(document.activeElement.tagName)))load();else if(model&&Date.now()>=expires)$("refresh").textContent="Reconnect"},15000);const reduceMotion=matchMedia("(prefers-reduced-motion: reduce)");
 function decoratePanels(animate){
  if(!["Home","Workout","Coach","Progress"].includes(page))return;
  const targets=[...app.querySelectorAll(".fold-head,.quick-actions button,.session-switch button,.dash-next,.dash-session-row")];
