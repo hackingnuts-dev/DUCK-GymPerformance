@@ -36,18 +36,20 @@ function setup(){app.replaceChildren();nav.replaceChildren();nav.hidden=true;con
 function change(p){if(writes)return toast("Saving — please try again after it finishes.");if(dirty&&!confirm("Discard unsaved edits?"))return;clearEdits();page=p;render()}
 let lastVisualPage="";function render(){if(!model)return setup();const animate=lastVisualPage!==page;lastVisualPage=page;nav.hidden=false;app.dataset.page=page;app.replaceChildren();nav.replaceChildren();for(const [p,i] of [["Home","⌂"],["Workout","▤"],["Progress","↗"],["Coach","◎"],["Recovery","◷"]]){const b=button("",()=>change(p),p===page?"active":"");add(b,el("span",i),document.createTextNode(p));nav.append(b)}if(page==="Home")home();else if(page==="Workout"||page==="Coach")training(page==="Coach");else if(page==="Recovery")recovery();else progress();decoratePanels(animate)}
 function completionKey(d,g){return Number(d).toFixed(6)+":"+g}
-function completionIndex(entries){const map=new Map();for(const row of entries||[]){if(num(row[0])&&["A","B","C"].includes(row[1])&&row[3]==="Complete")map.set(completionKey(row[0],row[1]),row)}return map}
+function completionIndex(entries){const map=new Map();for(const row of entries||[]){if(!num(row[0])||!["A","B","C"].includes(row[1]))continue;const key=completionKey(row[0],row[1]);if(row[3]==="Complete")map.set(key,row);else if(row[3]==="Reopened")map.delete(key)}return map}
+function reopenedSession(entries,dates){const last=new Map();for(const row of entries||[])if(num(row[0])&&["A","B","C"].includes(row[1])&&["Complete","Reopened"].includes(row[3]))last.set(completionKey(row[0],row[1]),row);return dates.find(z=>last.get(completionKey(z[0],z[1]))?.[3]==="Reopened")}
+function recoveryLabel(d){if(!num(d))return "";return new Date(Date.UTC(1899,11,30)+d*86400000).toLocaleString("en-US",{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:"UTC"})+" ET"}
 function rotationState(data,now,day,utc=Date.now()){
  const dates=scheduleDates(data.calendar||[]).slice().sort((a,b)=>a[0]-b[0]),done=completionIndex(data.completion),todayRows=dates.filter(z=>dateStr(z[0])===day);
  const latestDone=dates.filter(z=>done.has(completionKey(z[0],z[1]))).at(-1);
  const isDone=z=>done.has(completionKey(z[0],z[1]));
  const latestCalendar=(data.calendar||[]).filter(z=>num(z[0])&&z[0]<=now).sort((a,b)=>a[0]-b[0]).at(-1);
  const manualHold=latestCalendar?.[1]==="REST"&&Number(latestCalendar[2])>0;
- let active,next,restUntil=null;
- if(latestDone&&latestDone[1]==="C"){const row=done.get(completionKey(latestDone[0],latestDone[1])),following=dates.find(z=>z[0]>latestDone[0]&&!isDone(z));const elapsed=Date.parse(row[5]||"");const actualRest=num(row[2])?row[2]+1:latestDone[0]+1;const waiting=Number.isFinite(elapsed)?utc<elapsed+86400000:now<actualRest;const scheduledWait=following&&now<following[0];if(waiting||scheduledWait){restUntil=Math.max(actualRest,following?.[0]??actualRest)}}
+ let active,next,restUntil=null;const reopened=reopenedSession(data.completion,dates);
+ if(!reopened&&latestDone&&latestDone[1]==="C"){const row=done.get(completionKey(latestDone[0],latestDone[1])),following=dates.find(z=>z[0]>latestDone[0]&&!isDone(z));const elapsed=Date.parse(row[5]||"");const actualRest=num(row[2])?row[2]+1:latestDone[0]+1;const waiting=Number.isFinite(elapsed)?utc<elapsed+86400000:now<actualRest;const scheduledWait=following&&now<following[0];if(waiting||scheduledWait){restUntil=Math.max(actualRest,following?.[0]??actualRest)}}
  if(manualHold){next=dates.find(z=>z[0]>now&&!isDone(z));return {dates,done,active:undefined,next,todayRows,restUntil,manualHold,latestDone}}
  if(restUntil!==null){next=dates.find(z=>z[0]>latestDone[0]&&!isDone(z));return {dates,done,active:undefined,next,todayRows,restUntil,manualHold,latestDone}}
- if(latestDone){active=dates.find(z=>z[0]>latestDone[0]&&!isDone(z));}
+ if(reopened){active=reopened;}else if(latestDone){active=dates.find(z=>z[0]>latestDone[0]&&!isDone(z));}
  else {const started=todayRows.filter(z=>z[0]<=now||data.work.some(x=>x.a[0]===z[0]&&occupied(x.a)));active=started.at(-1)??todayRows[0];if(!active&&latestCalendar?.[1]!=="REST")active=dates.find(z=>z[0]>=now&&!isDone(z))}
  next=dates.find(z=>!isDone(z)&&(active?z[0]>active[0]:z[0]>now));
  return {dates,done,active,next,todayRows,restUntil,manualHold,latestDone}
@@ -67,6 +69,28 @@ async function finishWorkout(d,g){
  revision++;chosen.work=undefined;chosen.coach=undefined;toast(g==="C"?"Workout finished. Recovery started.":"Workout finished. Next workout is now current.");
  }catch(e){toast(e.message)}finally{writes--;await load()}
 }
+async function reopenWorkout(d,g){
+ if(guarded())return toast("Sync or save in progress. Try again.");if(dirty)return toast("Save or discard your edits first.");if(!token||Date.now()>=expires){connect();return}
+ const current=rotationState(model,nowSerial(),today());if(!current.done.has(completionKey(d,g)))return toast("This workout is already open.");
+ if(!confirm("Reopen Workout "+g+"? Saved exercise results remain unchanged. "+(g==="C"?"Recovery will restart when you finish C again.":"The workout will return to the active queue.")))return;
+ writes++;try{
+ const [completion,calendar,work]=await Promise.all([getRange("'Session Completion'!A4:F800"),getRange("'Recovery & Schedule'!G4:J733"),getRange("'Workout Log'!A4:AB500")]);
+ const live=rotationState({...model,completion,calendar,work:rows(work)},nowSerial(),today());
+ if(!live.done.has(completionKey(d,g)))throw Error("Workout already reopened.");
+ if(live.latestDone?.[0]!==d||live.latestDone?.[1]!==g)throw Error("Only the most recently finished workout can be reopened. Earlier results can still be reviewed.");
+ const later=rows(work).some(x=>x.a[0]>d&&occupied(x.a));
+ if(later)throw Error("A later workout already has saved results. Reopening would disrupt the sequence.");
+ await api("/values/"+encodeURIComponent("'Session Completion'!A3:F800")+":append?valueInputOption=RAW&insertDataOption=INSERT_ROWS",{method:"POST",body:JSON.stringify({values:[[d,g,nowSerial(),"Reopened","Completion reversed by user",new Date().toISOString()]]})});
+ revision++;chosen.work=d;chosen.coach=d;toast("Workout "+g+" reopened. Saved results retained.");
+ }catch(e){toast(e.message)}finally{writes--;await load()}
+}
+function restNotice(state,coach=false){
+ const resting=state.restUntil!==null||state.manualHold,afterC=state.active?.[1]==="C";if(!resting&&!afterC)return null;
+ const c=card();c.classList.add("rotation-recovery");
+ add(c,el("small",resting?"RECOVERY IN PROGRESS":"NEXT · RECOVERY"),el("h2",state.manualHold?"Coach recovery hold":"24-hour rest"),el("p",resting?(state.restUntil!==null?"Training resumes no earlier than "+recoveryLabel(state.restUntil):"Follow your coach's recovery schedule."):"Starts when you finish Workout C. The next training session follows at least 24 hours later.","muted"));
+ if(state.next)add(c,el("strong","After recovery: Workout "+state.next[1]),el("small",resting&&state.restUntil!==null?recoveryLabel(Math.max(state.restUntil,state.next[0])):"Scheduled "+session(state.next[0])));
+ return c
+}
 function sessionState(data,now,day){
  const rotation=rotationState(data,now,day);
  const metrics=d=>{const plan=data.coach.filter(x=>x.a[0]===d),work=data.work.filter(x=>x.a[0]===d);const names=[...new Set([...plan,...work].map(x=>x.a[2]))];const exercises=names.map(name=>{const p=plan.find(x=>x.a[2]===name)?.a||[],w=work.find(x=>x.a[2]===name)?.a||[],target=Number(p[3])||Number(w[3])||3,logged=Number(w[24])||0;const status=data.compare.find(x=>x.a[0]===d&&x.a[2]===name)?.a[23]||"No target";return{name,target,logged,status}});return{exercises,target:exercises.reduce((n,x)=>n+x.target,0),logged:exercises.reduce((n,x)=>n+Math.min(x.logged,x.target),0),complete:exercises.filter(x=>x.logged>=x.target).length,met:exercises.filter(x=>x.status==="Met").length}};
@@ -79,10 +103,10 @@ function home(){
  const hero=card();hero.classList.add("hero","dash-hero");
  const m=active?state.metrics(active[0]):null;
  const complete=false;
- add(hero,el("small",active?"CURRENT WORKOUT":state.manualHold?"COACH RECOVERY HOLD":state.restUntil!==null?"24-HOUR RECOVERY":"RECOVERY / NO SESSION TODAY"),el("h1",active?"Workout "+active[1]:"Rest day"),el("p",active?session(active[0])+" · Eastern time":state.restUntil!==null?"Recovery until "+session(state.restUntil)+" · Eastern time":"Follow your scheduled recovery","muted"));
+ add(hero,el("small",active?"CURRENT WORKOUT":state.manualHold?"COACH RECOVERY HOLD":state.restUntil!==null?"24-HOUR RECOVERY":"RECOVERY / NO SESSION TODAY"),el("h1",active?"Workout "+active[1]:"Rest day"),el("p",active?session(active[0])+" · Eastern time":state.restUntil!==null?"Recovery until "+recoveryLabel(state.restUntil):"Follow your scheduled recovery","muted"));
  if(m){const track=el("div",undefined,"dash-track"),fill=el("div");fill.style.width=(m.target?Math.min(100,m.logged/m.target*100):0)+"%";track.append(fill);add(hero,el("p",m.logged+" of "+m.target+" planned sets logged","dash-hero-count"),track,button("Open current workout",()=>{chosen.work=active[0];change("Workout")},"primary"))}else if(next)add(hero,button("View next workout",()=>{chosen.work=next[0];change("Workout")},"primary"));
  app.append(hero);
- const up=card("Up next");up.classList.add("dash-next");if(next){const nm=state.metrics(next[0]);const r=el("div",undefined,"row");add(r,el("h1","Workout "+next[1]),button("View plan",()=>{chosen.work=next[0];change("Workout")},"quiet"));add(up,r,el("p",session(next[0])+" · Eastern time","muted"),el("small",nm.exercises.length+" exercises · "+nm.target+" planned sets"));if(active?.[1]==="C")add(up,el("p","Scheduled recovery before the next session.","note"))}else add(up,el("p","No upcoming session in the current schedule.","muted"));app.append(up);
+ const rest=restNotice(state);if(rest)app.append(rest);const up=card("Up next");up.classList.add("dash-next");if(next){const nm=state.metrics(next[0]);const r=el("div",undefined,"row");add(r,el("h1","Workout "+next[1]),button("View plan",()=>{chosen.work=next[0];change("Workout")},"quiet"));add(up,r,el("p",session(next[0])+" · Eastern time","muted"),el("small",nm.exercises.length+" exercises · "+nm.target+" planned sets"));}else add(up,el("p","No upcoming session in the current schedule.","muted"));if(!rest)app.append(up);
  const day=card("Today's training");if(!state.todayRows.length)add(day,el("p","No training scheduled today.","muted"));for(const z of state.todayRows){const v=state.metrics(z[0]),row=el("div",undefined,"dash-session-row"),left=el("div"),right=el("div");add(left,el("strong","Workout "+z[1]),el("small",session(z[0])));add(right,el("strong",v.logged+" / "+v.target+" sets",v.target&&v.logged>=v.target?"good":""),el("small",state.done.has(completionKey(z[0],z[1]))?"Workout completed":v.complete+"/"+v.exercises.length+" exercises finished"));add(row,left,right);day.append(row)}app.append(day);
  if(m){const x=card("Current exercise progress");for(const e of m.exercises){const r=el("div",undefined,"dash-exercise"),head=el("div",undefined,"row"),name=el("strong",e.name),track=el("div",undefined,"dash-track"),f=el("div");name.style.color=exerciseAccent(e.name);const stateLabel=e.status==="Met"?"Target met":e.status==="Below"?"Below target":e.status==="No target"?"No coach target":"Pending";add(head,name,el("small",e.logged+"/"+e.target+" · "+stateLabel,e.status==="Met"?"good":e.status==="Below"?"bad":"muted"));f.style.width=Math.min(100,e.logged/e.target*100)+"%";f.style.background=e.status==="Below"?"#f18a95":exerciseAccent(e.name);track.append(f);add(r,head,track);x.append(r)}if(!m.exercises.length)add(x,el("p","No exercises assigned yet.","muted"));app.append(x)}
  const c2=fold("Connection & sharing","home-connection","#a5b7cb",lastSync?"Synced "+lastSync.toLocaleTimeString():"Google Sheets",false);add(c2.body,el("p","Live Google Sheets · updates every 15 seconds while connected.","note"),button("Copy app link for coach",async()=>{try{await navigator.clipboard.writeText(shareLink());toast("Link copied.")}catch{const f=input("text",shareLink());c2.body.append(f);f.select()}}),button("Disconnect",()=>{forgetSession();model=null;setup()}));app.append(c2.root);
@@ -158,21 +182,22 @@ function training(coach){
  const state=rotationState(model,now,today()),active=state.active?.[0],next=state.next?.[0];
  const key=coach?"coach":"work",defaults=coach?(active??next):(active??next??allDates.filter(d=>d<=now).at(-1));
  const valid=coach?allDates.filter(d=>d===active||d>now):allDates;
- if(!valid.includes(chosen[key])||state.done.has(completionKey(chosen[key],groupFor(chosen[key]))))chosen[key]=defaults;
+ if(!valid.includes(chosen[key]))chosen[key]=defaults;
  add(app,el("h1",coach?"Coach":"Workout log"));
  if(defaults===undefined){app.append(card("No training scheduled"));return}
  function jump(d){if(writes)return toast("Save in progress");if(dirty&&!confirm("Discard unsaved edits?"))return;clearEdits();chosen[key]=d;render()}
  const switcher=el("div",undefined,"session-switch");
  if(active!==undefined){const b=button("Current · "+groupFor(active),()=>jump(active),"next-"+groupFor(active).toLowerCase()+(chosen[key]===active?" selected-session":""));switcher.append(b)}
- if(next!==undefined){const b=button("Next · "+groupFor(next),()=>jump(next),"next-"+groupFor(next).toLowerCase()+(chosen[key]===next?" selected-session":""));switcher.append(b)}
- if(switcher.children.length)app.append(switcher);
- if(active===undefined)add(app,el("p",state.restUntil!==null?"24-hour recovery · next workout is locked until recovery ends.":"Recovery day · next scheduled session below.","muted"));
+ if(next!==undefined){const b=button((state.active?.[1]==="C"||state.restUntil!==null||state.manualHold?"After rest · ":"Next · ")+groupFor(next),()=>jump(next),"next-"+groupFor(next).toLowerCase()+(chosen[key]===next?" selected-session":""));switcher.append(b)}
+ if(switcher.children.length)app.append(switcher);const rest=restNotice(state,coach);if(rest)app.append(rest);if(!coach&&state.latestDone){const z=state.latestDone,undo=card();undo.classList.add("reopen-card");const r=el("div",undefined,"row"),info=el("div");add(info,el("small","LAST FINISHED"),el("strong","Workout "+z[1]+" · "+session(z[0])));add(r,info,button("↶ Reopen",()=>reopenWorkout(z[0],z[1]),"quiet"));undo.append(r);app.append(undo)}
+ if(active===undefined&&!rest)add(app,el("p","Recovery day · next scheduled session below.","muted"));
  const picker=fold(coach?"Other upcoming sessions":"Workout history","session-picker:"+key,"#a5b7cb",coach?"Optional planning":"Previous workouts",false);
  const extra=coach?valid.filter(d=>d!==active&&d!==next):allDates.filter(d=>d< (active??now));
  if(extra.length){const sel=select([["","Select session"],...extra.map(d=>[d,session(d)+" · "+groupFor(d)])],extra.includes(chosen[key])?chosen[key]:"");sel.onchange=()=>{if(sel.value)jump(Number(sel.value))};picker.body.append(sel);app.append(picker.root)}
  const d=chosen[key];if(d===undefined)return;const groupName=groupFor(d),selected=source.filter(x=>x.a[0]===d),isCurrent=d===active;
  const panel=card();panel.classList.add("session-banner");add(panel,el("small",isCurrent?"CURRENT WORKOUT":d===next?"NEXT WORKOUT":"SELECTED WORKOUT"),el("h1","Workout "+groupName),el("p",session(d),"muted"));app.append(panel);
  const list=el("div"),roots=[];
+ if(!coach&&d!==active&&!state.done.has(completionKey(d,groupName))&&d>now){for(const x of selected){const preview=card(x.a[2]);const target=model.coach.find(y=>y.a[0]===d&&y.a[2]===x.a[2])?.a;add(preview,el("p","Planned sets: "+(target?.[3]??"Not assigned"),"muted"));for(let i=0;i<Math.min(6,Number(target?.[3])||0);i++)if(num(target[4+i*2])||num(target[5+i*2]))add(preview,el("small","Set "+(i+1)+": "+(target[4+i*2]??"—")+" reps · "+(target[5+i*2]??"—")+" "+(isPlateExercise(x.a[2])?"plates":"lbs")));list.append(preview)}app.append(list);return}
  if(coach){rosterControls(app,groupName,d,selected,isCurrent)}
  selected.forEach(x=>roots.push(exercise(x,coach,list)));if(!selected.length)list.append(el("p","No exercises assigned to this session.","muted"));
  foldTools(app,roots);app.append(list);if(!coach&&isCurrent){const finish=card("Finish workout");add(finish,el("p","Save your exercise results first. Finishing moves the app to the next session, even if some targets were missed.","note"),button("✓ Finish Workout "+groupName,()=>finishWorkout(d,groupName),"primary full"));app.append(finish)}
